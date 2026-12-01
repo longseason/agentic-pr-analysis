@@ -74,6 +74,33 @@ def grouped_splits(X, y, groups):
         yield seed, tr, te
 
 
+def plot_calibration(y, p_base, p_full, path):
+    """plot_calibration draws the reliability diagram, omitting bins under 50 PRs."""
+    style = {"font.size": 10, "axes.spines.top": False, "axes.spines.right": False}
+    with plt.rc_context(style):
+        fig, ax = plt.subplots(figsize=(4.8, 4.8))
+        ax.plot([0, 1], [0, 1], ls="--", color="#777777", lw=1, label="Perfect calibration")
+        for label, p, color, marker in [
+            ("Agent + task type", p_base, "#9a9a9a", "s"),
+            ("Full context", p_full, "#1f4e79", "o"),
+        ]:
+            idx = np.digitize(p, np.linspace(0, 1, 11)[1:-1])
+            keep = [b for b in range(10) if (idx == b).sum() >= 50]
+            xs = [p[idx == b].mean() for b in keep]
+            ys = [y[idx == b].mean() for b in keep]
+            ax.plot(xs, ys, marker=marker, ms=5.5, lw=1.8, color=color, label=label)
+        ax.set(xlim=(0, 1), ylim=(0, 1), aspect="equal")
+        ax.set(xlabel="Mean predicted merge probability", ylabel="Observed merge rate")
+        ax.set_xticks(np.linspace(0, 1, 6))
+        ax.set_yticks(np.linspace(0, 1, 6))
+        ax.set_axisbelow(True)
+        ax.grid(color="#dddddd", lw=0.8)
+        ax.legend(loc="upper left", edgecolor="#dddddd")
+        fig.tight_layout()
+        fig.savefig(path, dpi=300)
+        plt.close(fig)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     new_model.ensure_prs()
@@ -180,19 +207,7 @@ def main():
     }
     print("bootstrap", boot)
 
-    fig, ax = plt.subplots(figsize=(4.5, 4.5))
-    bins = np.linspace(0, 1, 11)
-    for label, p in [("agent + task type", p_base), ("full context", p_full)]:
-        idx = np.digitize(p, bins[1:-1])
-        xs = [p[idx == b].mean() for b in range(10) if (idx == b).sum() >= 50]
-        ys = [y_np[te][idx == b].mean() for b in range(10) if (idx == b).sum() >= 50]
-        ax.plot(xs, ys, marker="o", label=label)
-    ax.plot([0, 1], [0, 1], ls="--", color="gray", lw=1)
-    ax.set_xlabel("Mean predicted merge probability")
-    ax.set_ylabel("Observed merge rate")
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(OUT / "calibration.png", dpi=200)
+    plot_calibration(y_np[te], p_base, p_full, OUT / "calibration.png")
 
     rates, counts = new_model.merge_rates(df)
     rates.round(3).to_csv(OUT / "merge_rates.csv")
